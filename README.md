@@ -48,6 +48,7 @@ Use one play per clip, ideally 5 to 30 seconds. Videos are saved in your own pro
 ## Privacy, keys and cost
 
 - **No API key is needed.** Your assistant looks at still images from your clip under your normal plan or billing with its provider. The full video stays on your computer.
+- **Each video uses a fair amount of your plan.** In one test, a 19-second clip took Claude Code about 2 minutes and the equivalent of $1.13 at API prices, because it studies many frames and checks its own work.
 - The assistant may search the web for the score of a well-known match.
 - **Optional unattended mode** works with Claude, OpenAI, Gemini, Grok, DeepSeek, Mistral, OpenRouter, a local model, or any service with an OpenAI-style address. The model must accept images. Your provider bills you and its own data rules apply. In one test with Claude, an 18-second clip used about 10,000 input and 4,000 output tokens. It asks before sending anything. See [providers and keys](plugins/retro-sports-clips/skills/football/references/automation.md).
 - Never put a key in a file, a chat or an issue. If one leaks, revoke it with your provider straight away.
