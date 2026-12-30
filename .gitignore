@@ -1,0 +1,23 @@
+# Footage and renders. Match video must never be committed.
+Inbox/
+Reels/
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.m4v
+*.mkv
+*.webm
+*.avi
+*.wav
+sheet-*.jpg
+*.check.json
+reply.json
+# Secrets
+.env*
+*.pem
+*.key
+# Local files
+.claude/settings.local.json
+__pycache__/
+.DS_Store

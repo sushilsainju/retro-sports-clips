@@ -1,0 +1,8 @@
+{
+  "name": "retro-sports-clips",
+  "version": "1.0.0",
+  "description": "Turn football (soccer) clips into vertical 8-bit arcade replays with a new retro soundtrack, on your own computer.",
+  "author": {"name": "Retro Sports Clips contributors"},
+  "license": "MIT",
+  "keywords": ["football", "soccer", "8-bit", "pixel-art", "video", "highlights"]
+}

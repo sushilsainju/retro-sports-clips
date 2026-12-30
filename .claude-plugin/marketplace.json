@@ -1,0 +1,8 @@
+{
+  "name": "retro-sports-clips",
+  "owner": {"name": "Retro Sports Clips contributors"},
+  "description": "Turn football (soccer) clips into vertical 8-bit arcade replays with a new retro soundtrack, on your own computer.",
+  "plugins": [
+    {"name": "retro-sports-clips", "source": "./plugins/retro-sports-clips", "description": "Turn football (soccer) clips into vertical 8-bit arcade replays with a new retro soundtrack, on your own computer."}
+  ]
+}
