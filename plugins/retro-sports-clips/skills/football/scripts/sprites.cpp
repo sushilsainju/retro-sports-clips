@@ -16,9 +16,14 @@ RGB rgb(int c){return {(unsigned char)(c>>16),(unsigned char)(c>>8),(unsigned ch
 using namespace std;
 const int ink=0x0c1026,blue=0x202b50,shine=0xefffff,gold=0xffdf36,amber=0xff9326,red=0xf62d43,sky=0x5acbff;
 int finish=999999, strike=999999, scored=999999, first, second, elapsed, half, side, frames, endTick;
-int meterY=270,goalY=185;
+int meterY=270,goalY=185,boardY=45,storyY=45; // Reels covers the top 14%
+int band=0,low=0; // rows above and below a wide picture
 int kit0,kit1,bike=-1,bikeId=-1,headTick=-1,headId=-1;
 double fps;
+bool showBoard,showPower;
+struct Story{int from,to,a,b;string big,top,low;};
+struct Callout{int at,y;string top,low;};
+vector<Story> stories;vector<Callout> callouts;
 string home,away,caption;
 map<char,array<int,7>> font={
 {'B',{30,27,27,30,27,27,30}},{'F',{31,24,24,30,24,24,24}},{'J',{7,3,3,3,3,27,14}},
@@ -33,7 +38,8 @@ map<char,array<int,7>> font={
 {'L',{24,24,24,24,24,24,31}},{'!',{12,12,12,12,12,0,12}},{'R',{30,27,27,30,28,30,27}},
 {'E',{31,24,24,30,24,24,31}},{'Y',{17,27,14,4,4,4,4}},{'P',{30,27,27,30,24,24,24}},
 {'W',{17,17,21,21,31,27,17}},{'H',{27,27,27,31,27,27,27}},{':',{0,4,4,0,4,4,0}},{'-',{0,0,0,31,0,0,0}},
-{'#',{10,10,31,10,31,10,10}},{'\'',{12,12,8,0,0,0,0}},{' ',{}}};
+{'#',{10,10,31,10,31,10,10}},{'?',{14,27,3,6,12,0,12}},{'.',{0,0,0,0,0,12,12}},{',',{0,0,0,0,12,12,8}},
+{'%',{25,26,2,4,8,11,19}},{'+',{0,4,4,31,4,4,0}},{'\'',{12,12,8,0,0,0,0}},{' ',{}}};
 void dot(int x,int y,int col){if(x>=0&&x<W&&y>=0&&y<H)out[y][x]=rgb(col);}
 void box(int x,int y,int w,int h,int c){for(int j=0;j<h;j++)for(int i=0;i<w;i++)dot(x+i,y+j,c);}
 void panel(int x,int y,int w,int h,int c,int r=2){
@@ -52,7 +58,8 @@ void kit(int x,int y,bool home){
  }
 }
 void scoreboard(int n){
- int y=13;
+ if(!showBoard)return;
+ int y=boardY;
  panel(17,y+2,148,23,ink,4);
  panel(16,y,148,23,ink,4);panel(17,y+1,146,21,shine,3);panel(18,y+2,144,19,blue);
  panel(18,y+2,144,9,0x303f6a);
@@ -69,6 +76,7 @@ void scoreboard(int n){
    label(x,y+5,to_string(goals+int(changed)),changed&&n<scored+8?shine:gold,2,2);
  };
  digit(74,first,side==0);digit(96,second,side==1);box(87,y+11,6,2,shine);
+ if(elapsed==999999)return; // no known match time
  panel(62,y+21,56,13,ink,3);box(65,y+32,50,1,0x627aab);
  label(67,y+24,half?to_string(half)+"H":"--",sky);box(80,y+24,1,7,0x485986);
  int tm=elapsed+n/25;
@@ -76,6 +84,41 @@ void scoreboard(int n){
  // A negative value is a known match minute without seconds.
  if(elapsed<0)snprintf(clock,sizeof clock,"%d'",-elapsed);
  label(elapsed<0?99-3*(int)strlen(clock):84,y+24,clock,shine);
+}
+// One idea told in words or a counter, on the spot the scoreboard would use.
+void story(int n){
+ const Story*s=nullptr;
+ for(auto&a:stories)if(n>=a.from&&n<=a.to)s=&a;
+ if(!s)return;
+ if(band&&!showBoard&&n>=scored&&n<scored+54)return; // the GOAL! banner has this space
+ string big=s->big;int digits=big.size();
+ if(s->a>=0){
+  // Arrive a little early, so the last value is seen.
+  big=to_string(s->a+int(round((s->b-s->a)*min(1.,double(n-s->from)/max(1,s->to-s->from-6)))));
+  digits=to_string(max(s->a,s->b)).size(); // keeps the panel still while it counts
+ }
+ int words=6*max(s->top.size(),s->low.size()),w=12*digits+(digits?6:0)+words+11,x=90-w/2,y=showBoard?boardY+38:storyY;
+ panel(x,y,w,25,ink,3);panel(x+1,y+1,w-2,23,n<s->from+4?gold:shine,2);panel(x+2,y+2,w-4,21,blue,1);
+ x+=6;
+ label(x+12*(digits-(int)big.size()),y+6,big,ink,2,2);label(x+12*(digits-(int)big.size()),y+5,big,gold,2,2);
+ x+=12*digits+(digits?6:0);
+ bool two=!s->low.empty();
+ label(x,y+(two?4:9),s->top,shine);label(x,y+14,s->low,shine);
+}
+// Short words on the key moment.
+void callout(int n){
+ const Callout*c=nullptr;
+ for(auto&a:callouts)if(n>=a.at&&n<a.at+40)c=&a;
+ if(!c)return;
+ if(band&&n>=scored&&n<scored+54)return;
+ int y=c->y>=0?c->y:band?(showBoard?band+6:storyY+27):97;
+ int f=n-c->at;y+=(f<4?(4-f)*3:0);
+ for(auto&s:{c->top,c->low}){
+  int x=91-6*(int)s.size();
+  for(int j=-1;j<=3;j++)for(int i=-1;i<=1;i++)label(x+i,y+j,s,ink,2,2);
+  label(x,y+1,s,amber,2,2);label(x,y,s,f<4?shine:gold,2,2);
+  y+=19;
+ }
 }
 struct Pt{int n,x,y;};
 Pt interp(const vector<Pt>&p,int n){
@@ -87,6 +130,7 @@ Pt interp(const vector<Pt>&p,int n){
 }
 vector<Pt> charges;
 void meter(int n){
+ if(!showPower)return;
  int x=13,y=meterY;
  panel(x,y,72,16,ink,3);panel(x+1,y+1,70,14,0x849abd,2);panel(x+2,y+2,68,12,ink,1);
  box(x+2,y+2,16,12,0xc21a35);box(x+2,y+2,16,5,red);label(x+4,y+4,"1P",shine);
@@ -481,18 +525,24 @@ void play(int n){
  }
  }
  net(true);matchball();
- foreground();if(N<scored)meter(n);goal(n);scoreboard(n);
+ foreground();if(N<scored)meter(n);goal(n);scoreboard(n);story(n);callout(n);
 }
 // Read numeric tracks and validated single-token labels from the Python planner.
 void readPoints(vector<Pt>&v){
  int m;cin>>m;for(int j=0;j<m&&cin;j++){Pt p;cin>>p.n>>p.x>>p.y;v.push_back(p);}
 }
+// An underscore stands for a space, and a lone one for no text.
+string words(){string s;cin>>s;if(s=="_")return "";replace(s.begin(),s.end(),'_',' ');return s;}
 bool load(){
  int count;
  if(!(cin>>frames>>fps>>endTick>>home>>away>>first>>second>>side>>half>>elapsed
      >>kit0>>kit1>>strike>>finish>>scored>>bike>>bikeId>>headTick>>headId>>caption))return false;
  replace(caption.begin(),caption.end(),'_',' ');
  if(caption==" ")caption="_";
+ cin>>showBoard>>showPower>>count;
+ for(int j=0;j<count&&cin;j++){Story a;cin>>a.from>>a.to>>a.a>>a.b;a.big=words();a.top=words();a.low=words();stories.push_back(a);}
+ cin>>count;
+ for(int j=0;j<count&&cin;j++){Callout a;cin>>a.at>>a.y;a.top=words();a.low=words();callouts.push_back(a);}
  colorBody[0]=kit0;colorBody[1]=kit1;
  for(int i=0;i<2;i++){
   darkBody[i]=(colorBody[i]&0xfefefe)>>1;

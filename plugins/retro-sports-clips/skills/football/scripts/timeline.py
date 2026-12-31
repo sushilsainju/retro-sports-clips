@@ -1,11 +1,13 @@
 """Compile a validated football event list into the sprite engine's text protocol."""
 import math
 import re
+import textwrap
 from bisect import bisect_right
 
 INF = 999999
 TOUCH = {'carry','pass','cross','shot','header','bicycle'}
 END = {'goal','save','wide','end'}
+MOMENTS = ('kick','skill','tackle','foul','whistle','card','save','miss','cheer')
 def require(ok, msg):
     if not ok:
         raise ValueError(msg)
@@ -14,8 +16,9 @@ def bounded(n, low, high, what):
     require(type(n) in (int,float) and math.isfinite(n) and low<=n<=high, f'{what} must be {low}..{high}')
     return n
 
-def screen_track(rows, width, duration, what):
-    """Check [seconds, percent...] rows and return (ms, x, y) in 0..10000 source units."""
+def screen_track(rows, width, duration, what, area):
+    """Check [seconds, percent...] rows and return (ms, x, y) in 0..10000 units of the picture inside any black bars."""
+    left,top,wide,tall=area
     require(isinstance(rows,list) and len(rows)>=2,f'{what} needs at least 2 rows')
     result=[]
     for row in rows:
@@ -24,10 +27,47 @@ def screen_track(rows, width, duration, what):
         for value in row[1:]:bounded(value,0,100,f'{what} position')
         ms=round(row[0]*1000)
         require(not result or ms>result[-1][0],f'{what} times must increase')
-        result.append((ms,round(row[1]*100),round(row[2]*100) if width==3 else 0))
+        result.append((ms,round((row[1]-left*100)/wide*100),round((row[2]-top*100)/tall*100) if width==3 else 0))
     return result
 
-def tracks(d, duration, frames, fps):
+def lines_of(text, width, what):
+    """Split text over at most two lines and return them as engine tokens."""
+    require(isinstance(text,str) and re.fullmatch("[A-Z0-9 #!?.,%+:'-]+",text) and text.strip(),f"{what} text needs uppercase ASCII letters, spaces, digits or #!?.,%+:'-")
+    parts=textwrap.wrap(text,width,break_long_words=False,break_on_hyphens=False)
+    require(len(parts)<=2 and all(len(p)<=width for p in parts),f'{what} text must fit two lines of {width} characters')
+    return [p.replace(' ','_') for p in (parts+['',''])[:2]]
+
+def narrative(d, duration, end):
+    """Check story panels, callouts and sound moments. Return engine rows for the first two."""
+    def rows(name,widths,limit):
+        value=d.get(name) or []
+        require(isinstance(value,list) and len(value)<=limit and all(isinstance(r,list) and len(r) in widths for r in value),f'{name} needs up to {limit} rows of {widths[-1]} values')
+        for r in value:bounded(r[0],0,duration+.025,f'{name} time')
+        return value
+    tick=lambda sec:min(end,round(sec*25))
+    panels=[]
+    for start,stop,big,text in rows('story',(4,),20):
+        bounded(stop,0,duration+.025,'story time')
+        a,b=tick(start),tick(stop)
+        require(a<b and (not panels or a>=panels[-1][1]),'story panels need increasing times and must not overlap')
+        low=high=-1
+        if isinstance(big,list):
+            require(len(big)==2 and all(type(n)==int and 0<=n<=99999 for n in big),'A story counter needs two integers from 0 to 99999')
+            low,high=big;size=len(str(max(big)));big=''
+        else:
+            require(isinstance(big,str) and re.fullmatch('[A-Z0-9#!?.%+-]{0,5}',big),'story highlight must be 0-5 characters or a [from, to] counter')
+            size=len(big)
+        panels.append((a,b,low,high,big or '_',*[t or '_' for t in lines_of(text,16 if size else 26,'story')]))
+    shouts=[]
+    for at,text,*height in rows('callouts',(2,3),30):
+        y=round(bounded(height[0],0,85,'callout height')*3.2) if height else -1
+        require(not shouts or tick(at)>shouts[-1][0],'callout times must increase')
+        shouts.append((tick(at),y,*[t or '_' for t in lines_of(text,13,'callout')]))
+    for _,kind in rows('moments',(2,),60):
+        require(isinstance(kind,str) and kind in MOMENTS,'moments must be one of '+', '.join(MOMENTS))
+    return panels,shouts
+
+def tracks(d, duration, frames, fps, area=(0,0,1,1)):
     require(isinstance(d,dict), 'Expected a JSON object')
     labels = d.get('teams',['HOM','AWY'])
     colors = d.get('kits',['F22A42','61CFFF'])
@@ -41,17 +81,25 @@ def tracks(d, duration, frames, fps):
     require(type(side)==int and side in [0,1],'attack must be 0 or 1')
     half=d.get('half',1)
     require(type(half)==int and half in [0,1,2],'half must be 0, 1 or 2')
-    clock=d.get('clock','00:00')
-    require(isinstance(clock,str) and re.fullmatch("[0-9]{2}:[0-5][0-9]|[1-9][0-9]?'|1[01][0-9]'|120'",clock),"Use MM:SS, or a match minute such as 45'")
-    if clock.endswith("'"):elapsed=-int(clock[:-1])
+    for name in ('scoreboard','power'):require(type(d.get(name,False))==bool,f'{name} must be true or false')
+    require(d.get('view') in (None,'wide','fill'),'view must be wide or fill')
+    clock=d.get('clock','')
+    require(isinstance(clock,str) and re.fullmatch("|[0-9]{2}:[0-5][0-9]|[1-9][0-9]?'|1[01][0-9]'|120'",clock),"Use MM:SS, or a match minute such as 45'")
+    if not clock:elapsed=INF
+    elif clock.endswith("'"):elapsed=-int(clock[:-1])
     else:
         elapsed=int(clock[:2])*60+int(clock[3:])
         require(elapsed+duration<6000,'Clock would overflow. Use elapsed time from 00:00.')
     caption=d.get('caption','')
-    require(isinstance(caption,str) and re.fullmatch('[A-Z0-9 #!-]{0,15}',caption),'Use 0-15 uppercase ASCII letters, spaces, digits, #, ! or -')
+    require(isinstance(caption,str) and re.fullmatch('[A-Z0-9 #!?-]{0,15}',caption),'Use 0-15 uppercase ASCII letters, spaces, digits, #, !, ? or -')
     seq=d.get('events')
+    if seq is None or seq==[]:
+        require(any(d.get(k) for k in ('story','callouts','moments')),'Describe the clip with events, story, callouts or moments')
+        # Arcade draws the footage itself, so it needs no ball path.
+        seq=[[0,'carry',1,50,50],[duration,'end',0,50,50]]
     require(isinstance(seq,list) and 2<=len(seq)<=500, 'Need 2 to 500 events')
     end=max(1,round((frames-1)*25/fps))
+    panels,shouts=narrative(d,duration,end)
     strike=finish=scored=INF
     bike=biker=head=header=-1
     plays=[]; owners={}; active=[]; charges=[]
@@ -188,18 +236,19 @@ def tracks(d, duration, frames, fps):
         row(len(group))
         for entry in group:row(*entry)
     row(frames,fps,end,*labels,*score,side,half,elapsed,*[int(v.strip('#'),16) for v in colors],strike,finish,scored,bike,biker,head,header,caption.replace(' ','_') or '_')
-    for a in [camera,active,charges,plays]:block(a)
+    row(int(d.get('scoreboard',False)),int(d.get('power',False)))
+    for a in [panels,shouts,camera,active,charges,plays]:block(a)
     row(len(actors))
     for team,no,skin,hair,direction,path,hits in actors:
         row(team,no,skin,hair,direction)
         block(path);row(len(hits),*hits)
     # Screen tracks for the arcade style. The sprite engine stops reading before these.
     focus=d.get('focus',[])
-    block(screen_track(focus,2,duration,'focus') if focus else [])
-    for name in ('ball','cursor'):
+    block(screen_track(focus,2,duration,'focus',area) if focus else [])
+    for name in ('ball','cursor','hide'):
         segments=d.get(name,[])
         require(isinstance(segments,list) and len(segments)<=100,f'{name} must be a list of tracks')
-        parsed=sorted(screen_track(s,3,duration,name) for s in segments)
+        parsed=sorted(screen_track(s,3,duration,name,area) for s in segments)
         require(all(a[-1][0]<b[0][0] for a,b in zip(parsed,parsed[1:])),f'{name} tracks must not overlap')
         row(len(parsed))
         for s in parsed:block(s)

@@ -8,9 +8,12 @@ Turn a football (soccer) clip into a vertical 8-bit arcade replay, on your own c
 
 ## What you get
 
-- A 1080 x 1920 MP4 with a scoreboard, player arrow, power meter and GOAL! banner.
-- A new 8-bit soundtrack generated in code and timed to the play. The clip's own audio is left out by default.
-- Two styles: `arcade` turns your footage into chunky pixel art, and `sprites` redraws the play without using the footage.
+- A 1080 x 1920 MP4 that tells the story of one moment: a goal, skill, save, tackle, foul, card, miss or celebration.
+- Story panels with counters, and callouts such as "WHAT A TACKLE!". A scoreboard, clock and power meter are there when you want them.
+- Framing chosen for each clip: full screen, or a wide view with the story in a panel above. Text stays in the area that Instagram and Facebook Reels leave clear. Black bars are removed.
+- A guessing game by default: hints on screen, no names, and a "???" plate over readable shirt names. Ask for names if you want them.
+- A new 8-bit soundtrack generated in code and timed to the action, with sound effects for each moment. The clip's own audio is left out by default.
+- Two styles: `arcade` turns your footage into pixel art with one consistent look, and `sprites` redraws an attacking move without using the footage.
 
 ## Install
 
@@ -43,13 +46,17 @@ Open your assistant in any folder and ask:
 
 > Use the football skill to turn goal.mp4 into an arcade replay. RED vs BLU, 1-1, 63rd minute, number 9 scores.
 
+It does not need a goal or a score:
+
+> Use the football skill on tackle.mp4. Tell the story of the defender's long chase back. No scoreboard.
+
 Use one play per clip, ideally 5 to 30 seconds. Videos are saved in your own project folder. Ask for changes such as "move the goal half a second later" and it renders a new file.
 
 ## Privacy, keys and cost
 
 - **No API key is needed.** Your assistant looks at still images from your clip under your normal plan or billing with its provider. The full video stays on your computer.
 - **Each video uses a fair amount of your plan.** In one test, a 19-second clip took Claude Code about 2 minutes and the equivalent of $1.13 at API prices, because it studies many frames and checks its own work.
-- The assistant may search the web for the score of a well-known match.
+- The assistant may search the web for facts about a well-known match. Check names and numbers before you publish.
 - **Optional unattended mode** works with Claude, OpenAI, Gemini, Grok, DeepSeek, Mistral, OpenRouter, a local model, or any service with an OpenAI-style address. The model must accept images. Your provider bills you and its own data rules apply. In one test with Claude, an 18-second clip used about 10,000 input and 4,000 output tokens. It asks before sending anything. See [providers and keys](plugins/retro-sports-clips/skills/football/references/automation.md).
 - Never put a key in a file, a chat or an issue. If one leaks, revoke it with your provider straight away.
 

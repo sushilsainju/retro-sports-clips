@@ -6,7 +6,7 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 SKILL = Path(__file__).resolve().parents[1]/'plugins/retro-sports-clips/skills/football'
 sys.path.insert(0, str(SKILL/'scripts'))
-import reel, timeline
+import reel, sound, timeline
 PLAY = [[0,'carry',8,20,69],[.6,'pass',8,59,55],[1.2,'shot',11,82,29],[1.6,'goal',0,100,34]]
 
 def clip(path, *extra, size='360x640', sound=True, rate=25):
@@ -31,7 +31,7 @@ class Base(unittest.TestCase):
 
 class Rendering(Base):
     def render(self, src, *args, name='out', **plan):
-        file = self.dir/'play.json'; file.write_text(json.dumps(dict(events=PLAY, **plan)))
+        file = self.dir/'play.json'; file.write_text(json.dumps(dict(dict(events=PLAY), **plan)))
         code, text = self.cli('render', src, '--plan', file, '--out', self.dir/f'{name}.mp4', *args)
         self.assertEqual(code, 0, text)
         return json.loads((self.dir/f'{name}.check.json').read_text())
@@ -53,6 +53,92 @@ class Rendering(Base):
     def test_sprites(self):
         self.render(clip(self.dir/'a.mp4', sound=False),'--style','sprites')
 
+    def test_story_without_a_goal(self):
+        src = clip(self.dir/'a.mp4')
+        story = dict(events=None, story=[[0,1,[1,61],'METRES RUN'],[1,2,'61','METRES RUN']], callouts=[[.8,'WHAT A TACKLE!']], moments=[[.8,'tackle']])
+        self.render(src, **story)
+        code, text = self.cli('render', src, '--plan', self.dir/'play.json', '--out', self.dir/'b.mp4', '--style', 'sprites')
+        self.assertEqual(code, 1); self.assertIn('sprites style needs events', text)
+
+    def test_black_bars_and_framing(self):
+        def look(file):
+            m = reel.info(file); m['picture'] = reel.picture(file,m); return m
+        tall = look(clip(self.dir/'tall.mp4', sound=False))
+        self.assertEqual((tall['picture'], reel.layout({},tall)[1:]), ([0,0,1,1], (0,0)))
+        barred = clip(self.dir/'bars.mp4', '-vf','crop=360:360,pad=360:640:0:140', sound=False)
+        m = look(barred)
+        for got, want in zip(m['picture'], (0,140/640,1,360/640)): self.assertAlmostEqual(got, want, delta=.01)
+        self.assertAlmostEqual(reel.layout({},m)[0], 1, delta=.03)
+        self.assertEqual((reel.layout({},m)[1:], reel.layout(dict(view='fill'),m)[1:]), ((104,36),(0,0)))
+        # A dark area on one side is part of the picture.
+        self.assertEqual(look(clip(self.dir/'dark.mp4','-vf','drawbox=0:0:iw:200:black:fill',sound=False))['picture'], [0,0,1,1])
+        self.assertGreater(reel.layout({},look(clip(self.dir/'tv.mp4',size='640x360',sound=False)))[1], 60)
+        self.render(barred, name='wide', story=[[0,2,'','A STORY']], callouts=[[.2,'SHOUT!']], ball=[[[0,20,40],[2,50,60]]])
+        px = sp.check_output(['ffmpeg','-v','error','-i',str(self.dir/'wide.mp4'),'-frames:v','1','-vf','scale=1:16:flags=area','-f','rawvideo','-pix_fmt','rgb24','-'])
+        self.assertGreater(px[8*3+1], 100)  # grass in the middle
+        for row in (0,15): self.assertLess(px[row*3+1], 80)  # panels at both ends
+    def test_every_clip_uses_the_same_pixel_grid(self):
+        for name, size in dict(tall='360x640', tv='640x360', big='1080x1920').items():
+            self.render(clip(self.dir/f'{name}-in.mp4', '-vf','drawgrid=w=90:h=90:t=12:color=white', size=size, sound=False), name=name)
+            px = sp.check_output(['ffmpeg','-v','error','-i',str(self.dir/f'{name}.mp4'),'-frames:v','1','-vf','crop=1080:600:0:660','-f','rawvideo','-pix_fmt','gray','-'])
+            # Colours may only change on the 6 pixel grid (1080 / 180).
+            edges = [sum(abs(px[y*1080+x]-px[y*1080+x-1])>40 for y in range(3,600,6) for x in range(k,1080,6) if x) for k in range(6)]
+            self.assertGreater(edges[0], 50, name); self.assertLess(sum(edges[1:]), edges[0]*.02, name)
+
+class Story(Base):
+    def frames(self, **plan):
+        """Overlay pixels of each frame, drawn over plain grey footage."""
+        exe = Story.exe = getattr(Story,'exe',None) or self.build()
+        scene = self.dir/'s.dat'; scene.write_bytes(timeline.tracks(plan,2,20,10))
+        out = sp.run([exe,scene,'720'], input=bytes([90])*(720*1280*3*20), stdout=sp.PIPE, check=True).stdout
+        size = 540*960*3
+        return [out[i*size:(i+1)*size] for i in range(20)]
+    def build(self):
+        temp = tempfile.TemporaryDirectory(); Story.addClassCleanup(temp.cleanup)
+        exe = Path(temp.name)/'arcade'
+        sp.run(['c++','-O1','-std=c++17',str(SKILL/'scripts/arcade.cpp'),'-o',str(exe)], check=True)
+        return exe
+    def test_overlay_is_off_unless_requested(self):
+        blank = self.frames(moments=[[0,'whistle']])
+        self.assertEqual(len(set(blank[0][i:i+3] for i in range(0,len(blank[0]),3))), 1)
+        self.assertEqual(self.frames(events=PLAY)[0], blank[0])
+        board = self.frames(events=PLAY,scoreboard=True)[0]
+        self.assertNotEqual(board, blank[0])
+        self.assertNotEqual(self.frames(events=PLAY,scoreboard=True,clock="45'")[0], board)
+        self.assertNotEqual(self.frames(events=PLAY,power=True)[0], blank[0])
+    def test_story_and_callout_timing(self):
+        blank = self.frames(moments=[[0,'whistle']])[0]
+        shown = self.frames(story=[[.5,1,'756','DAYS SINCE HIS LAST GOAL HERE']])
+        self.assertEqual([f != blank for f in (shown[2],shown[8],shown[14])], [False,True,False])
+        shown = self.frames(callouts=[[.2,'SAMBA HYPNOSIS!']])
+        self.assertEqual([f != blank for f in (shown[0],shown[6],shown[19])], [False,True,False])
+        low = self.frames(callouts=[[.2,'SAMBA HYPNOSIS!',85]])
+        half = len(blank)//2
+        self.assertEqual(low[6][:half], blank[:half]); self.assertNotEqual(low[6][half:], blank[half:])
+        count = self.frames(story=[[0,2,[1,61],'METRES']])
+        self.assertNotEqual(count[2], count[16])
+        # A counter reaches its last value before the clip ends.
+        self.assertEqual(count[18], self.frames(story=[[0,2,'61','METRES']])[18])
+    def test_hidden_name(self):
+        blank = self.frames(moments=[[0,'whistle']])[0]
+        shown = self.frames(moments=[[0,'whistle']], caption='WHO IS IT?', hide=[[[1,50,50],[1.6,50,50]]])
+        self.assertEqual([f != blank for f in (shown[4],shown[12],shown[18])], [False,True,False])
+        # A name leaving the picture stays covered.
+        self.assertNotEqual(self.frames(moments=[[0,'whistle']], hide=[[[0,0,50],[1.9,0,50]]])[8], blank)
+    def test_bad_stories(self):
+        bad = [dict(), dict(story=[]), dict(story=[[0,1,'756789','X']]), dict(story=[[1,1,'','X']]), dict(story=[[0,1,'','']]), dict(story=[[0,1,[1,100000],'X']]),
+               dict(story=[[0,1,[1,True],'X']]), dict(story=[[0,1.5,'','A'],[1,2,'','B']]), dict(story=[[0,1,'','a_b']]), dict(story=[[0,1,'','X\n']]), dict(story=[[0,1,'756','A B C D E F G H I J K L M N O P Q R S T U V']]),
+               dict(callouts=[[0,'THIS CALLOUT IS MUCH TOO LONG TO FIT']]), dict(callouts=[[1,'A'],[1,'B']]), dict(callouts=[[9,'A']]), dict(callouts='x'), dict(moments=[[0,'foul']],view='zoom'), dict(callouts=[[0,'A',86]]), dict(callouts=[[0,'A','B']]), dict(callouts=[[0]]),
+               dict(moments=[[0,'dance']]), dict(moments=[[0,['foul']]]), dict(moments=[[-1,'foul']]), dict(moments=[[0,'foul']],scoreboard=1), dict(moments=[[0,'foul']],power='yes')]
+        for plan in bad:
+            with self.subTest(plan), self.assertRaises(ValueError): timeline.tracks(plan,2,20,10)
+    def test_every_moment_has_its_own_sound(self):
+        heard = set()
+        for kind in [None, *timeline.MOMENTS]:
+            sound.compose(dict(moments=[[.3,kind]] if kind else []),1,self.dir/'s.wav')
+            heard.add(reel.digest(self.dir/'s.wav'))
+        self.assertEqual(len(heard), len(timeline.MOMENTS)+1)
+
 class Untrusted(Base):
     def rejected(self, path):
         code, text = self.cli('inspect', path, '--work', self.dir/'work')
@@ -72,7 +158,7 @@ class Untrusted(Base):
         good = [[0,'carry',10,30,30],[2,'end',0,80,50]]
         bad = [dict(events=[]), dict(events=[[0,'shot',7,40,50],[2,'end',0,80,50]]), dict(events=[[0,'pass',10,30,30],[1,'goal',0,100,30]]),
                dict(events=good,caption='a;b'), dict(events=good,teams=['AB\n','CDE']), dict(events=good,clock="121'"), dict(events=good,clock='45'),
-               dict(events=good,focus=[[0,50]]), dict(events=good,ball=[[[1,5,5],[1,6,6]]]), dict(events=good,cursor='x'),
+               dict(events=good,focus=[[0,50]]), dict(events=good,ball=[[[1,5,5],[1,6,6]]]), dict(events=good,cursor='x'), dict(events=good,hide=[[[1,5,5]]]),
                dict(events=good,ball=[[[0,5,5],[2,6,6]],[[1,5,5],[3,6,6]]]), dict(events=[[float('nan'),'carry',1,1,1],good[1]])]
         for plan in bad:
             with self.subTest(plan), self.assertRaises(ValueError): timeline.tracks(plan,5.5,165,30)
@@ -85,12 +171,12 @@ class Untrusted(Base):
         for style in ('arcade','sprites'):
             built[style] = self.dir/style
             sp.run(['c++','-g','-O1','-std=c++17',*checks,'-fno-sanitize-recover=all',str(SKILL/f'scripts/{style}.cpp'),'-o',str(built[style])], check=True)
-        def feed(style, scene, frames, width=360):
+        def feed(style, scene, frames, width=720, band=0, low=0):
             if style == 'sprites': cmd, data = [built[style]], scene
             else:
                 (self.dir/'s.dat').write_bytes(scene)
                 shade = rng.choice([bytes([47,143,58]), bytes(3), b'\xff'*3])
-                cmd, data = [built[style], self.dir/'s.dat', str(width)], b''.join(rng.choice([shade*(width*640), rng.randbytes(width*640*3)]) for _ in range(frames))
+                cmd, data = [built[style], self.dir/'s.dat', str(width), str(band), str(low)], b''.join(rng.choice([shade*(width*1280), rng.randbytes(width*1280*3)]) for _ in range(frames))
             done = sp.run(cmd, input=data, stdout=sp.DEVNULL, stderr=sp.PIPE, timeout=60)
             self.assertNotIn(b'Sanitizer', done.stderr); self.assertNotIn(b'runtime error', done.stderr)
             return done.returncode
@@ -99,10 +185,11 @@ class Untrusted(Base):
             track = lambda: [[[0,p(),p()],[.3,p(),p()]],[[.5,p(),p()],[1,p(),p()]]]
             plan = dict(events=[[0,'carry',rng.randint(1,99),p(),p()],[.3,rng.choice(['pass','cross','carry']),5,p(),p()],[.6,rng.choice(['shot','header','bicycle']),9,p(),p()],[.9,rng.choice(['goal','save','wide']),0,p(),p()]],
                         attack=rng.randint(0,1), score=[rng.randint(-1,8),rng.randint(-1,8)], half=rng.randint(0,2), clock=rng.choice(['98:00',"120'",'00:00']), caption=rng.choice(['','ABCDEFGHIJ-#!12']),
-                        focus=[[0,p()],[1,p()]], ball=track(), cursor=track())
+                        focus=[[0,p()],[1,p()]], ball=track(), cursor=track(), hide=track(), scoreboard=rng.random()<.5, power=rng.random()<.5,
+                        story=[[0,.5,rng.choice(['','756',[0,99999],[61,1]]),'DAYS SINCE LAST GOAL'],[.5,1.1,'','WWWWWWWWWWWWWWWWWWWWWWWWWW']], callouts=[[.1,'WWWWWWWWWWWWW WWWWWWWWWWWWW'],[.7,"100%+ .,?:'#-",rng.choice([0,85])]])
             scene = timeline.tracks(plan,1.2,12,10)
             self.assertEqual(feed('sprites',scene,12), 0)
-            self.assertEqual(feed('arcade',scene,12,rng.choice([360,1138,2560])), 0)
+            self.assertEqual(feed('arcade',scene,12,rng.choice([720,2276,5120]),*rng.choice([(0,0),(40,0),(104,36),(104,100)])), 0)
             cut = scene[:rng.randrange(len(scene)//2)]
             for style in built: self.assertNotIn(feed(style,cut,1), (0,-6,-11))
 
@@ -117,7 +204,7 @@ class Uploads(Base):
         self.sent.append(req); body = json.loads(req.data)
         for part in body['messages'][0]['content'][1:]:
             assert base64.b64decode(part['image_url']['url'].split(',')[1]).startswith(b'\xff\xd8')
-        plan = dict(events=[[0,'carry',8,-20,69],*PLAY[1:]])
+        plan = getattr(self,'plan',None) or dict(events=[[0,'carry',8,-20,69],*PLAY[1:]])
         return io.BytesIO(json.dumps({'choices':[{'message':{'content':self.wrap(json.dumps(plan))}}]}).encode())
     def auto(self, *args, to=('--provider','claude'), out='out'):
         return self.cli('auto', self.box, '--out', self.dir/out, '--model', 'stub', *to, *args)
@@ -163,6 +250,23 @@ class Uploads(Base):
                     code, text = self.auto('--yes', out=f'bad{n}')
                     self.assertEqual(code, 1); self.assertIn('usable plan', text)
                     self.assertTrue(list((self.dir/f'bad{n}').rglob('reply.json')))
+    def test_replies_without_events(self):
+        os.environ['RETRO_CLIPS_CLAUDE_KEY'] = 'test-value'
+        story = dict(events=[], story=[[0,1,'','A TACKLE']])
+        with patch.object(reel,'render'):
+            self.plan = story
+            self.assertEqual(self.auto('--yes', out='plain')[0], 0)
+            # A bad crop track is dropped, but the story survives.
+            self.plan = dict(story, focus=[[0,50]])
+            self.assertEqual(self.auto('--yes', out='focus')[0], 0)
+            saved = json.loads(next((self.dir/'focus').rglob('play.json')).read_text())
+            self.assertIn('story', saved); self.assertNotIn('focus', saved)
+            # The real reason is shown, and nothing unusable is kept for the next run.
+            self.plan = dict(story, callouts=[[0,'lowercase']])
+            code, text = self.auto('--yes', out='shout'); self.assertEqual(code, 1); self.assertIn('callout text', text)
+            self.plan = story
+            code, text = self.auto('--yes', '--style', 'sprites', out='sprites'); self.assertEqual(code, 1); self.assertIn('needs events', text)
+            for out in ('shout','sprites'): self.assertEqual(list((self.dir/out).rglob('play.json')), [])
     def test_provider_errors_never_show_the_key(self):
         os.environ['RETRO_CLIPS_CLAUDE_KEY'] = 'test-value'
         for status, shown in ((401,'refused'),(400,'no images')):
