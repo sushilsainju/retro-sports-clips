@@ -1,5 +1,14 @@
 # Changes
 
+## Unreleased
+
+- Arcade: the picture now has 270 x 480 blocks instead of 180 x 320, so faces, limbs and shirts are clearer. Text keeps its size.
+- Sound: five different tunes, with a new key and melody for each clip, instead of the same music every time. Choose one with `music`. The constant crowd hiss is gone; the crowd now only reacts to big moments.
+- Arcade: black boots and hair no longer turn green or brown beside the grass.
+- Arcade: the edge of a stadium shadow is no longer drawn as a white pitch line, and heads in front of sunlit grass no longer get white spots around them.
+- Sprites: `looks` sets the skin and hair of players in the move, and `replay` shows part of the play again in slow motion.
+- Sprites: headers now have a much higher leap, and the scoring team celebrates after a goal.
+
 ## 1.1.0
 
 - Clips no longer need a goal. Tell the story of any moment with `story` panels, counters, `callouts` and `moments` sound effects.

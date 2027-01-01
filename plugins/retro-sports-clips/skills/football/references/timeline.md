@@ -9,6 +9,7 @@ Pick the one idea that makes the moment interesting and tell it with these field
 - "story": up to 20 panels at the top, as [start, end, highlight, text] rows that do not overlap. The highlight is large: up to 5 characters, such as "756", or a counter as two integers, such as [1,61], that runs across the panel's time. Use "" for none. The text fits two lines of 16 characters beside a highlight, or 26 without one. To hold a counter's last value, follow it with a panel showing that value as text.
 - "callouts": up to 30 [seconds, text] rows for short shouts. Each fits two lines of 13 characters, stays 1.6 seconds and has its own sound. A new one replaces the last. One to three is usually enough. They sit in the upper third in fill and under the story panel in wide, where the GOAL! banner replaces both for 2.2 seconds. If that would cover a face, the ball or the contact, add a third value for the top of the text as a percentage of the picture height, 0 to 85, such as [7.3,"RED CARD!",56]. Use 14 to 58, or 50 for two lines, because Reels covers the rest.
 - "moments": up to 60 [seconds, kind] rows for sound effects. Kinds are kick, skill, tackle, foul, whistle, card, save, miss and cheer. Foul includes a whistle. Do not add kick or cheer where "events" already has a touch or a goal.
+- "music": the tune, one of chase (fast, driving), samba (bright, syncopated), bounce (cheerful), tension (slow, sparse) or funk (laid-back groove). If omitted, the clip picks one. Each clip also gets its own key and melody. Match the mood, and avoid the tune of the previous video.
 - "view": "wide" shows more of the pitch, with text in a panel above it. "fill" fills the phone screen and crops the sides. Choose wide for landscape or square footage of runs, passing and long shots. Choose fill for portrait footage, or when close-ups carry the story. If omitted, landscape and square clips are wide and others fill. Black bars built into the video are always removed.
 - "scoreboard" and "power": true or false, both false if omitted. Show the scoreboard only when the score is known and matters to the story, or was requested.
 
@@ -30,6 +31,13 @@ Use "events" for a goal or another attacking move. The sprites style and the GOA
 - Use carry to mark a dribble or receive, pass for ground passes, cross for lofted passes and bounce for free ball contact with turf. Mark each pass at release. Include intermediate carry points as a player runs. Place the first receiver contact after the pass.
 - For a shot use exactly one of shot, header or bicycle at the instant of contact as the penultimate row, followed immediately by goal, save or wide at the observed outcome. Use goal only for a confirmed line crossing. For a play ending without a confirmed outcome use end with a final ball coordinate, omit a shot action and use pass for the release if visible. Do not double count slow-motion replays. Preserve real timing.
 - If the ball moves unrealistically far in under 0.3 seconds, recheck timing and coordinate scale. Use single continuous play clips up to 180 seconds. Prefer 5–30 seconds.
+
+These two optional fields are for the sprites style only. Arcade ignores them.
+
+- "looks": skin and hair for shirts used in "events", so the main players resemble those in the footage. Skin is light, tan or dark. Hair is black, brown, blond or red. Set it for the main player at least, because a wrong hair colour misleads viewers who are guessing.
+- "replay": [start, from, to] in video seconds. At start, after the outcome, the play between from and to runs again at a third of the speed, so it takes three times as long. Then play goes on from there. Story, callouts and moments keep normal video time: add a panel such as "WATCH THAT LEAP AGAIN" and moments for the repeated sounds. The video must be long enough. Keep the seconds after the goal in the working copy, or hold its last frame with the FFmpeg tpad filter.
+
+    {"looks":{"7":["light","black"]},"replay":[6.6,2.72,4.48]}
 
 Example syntax for a hypothetical header, with a known score and no caption
 

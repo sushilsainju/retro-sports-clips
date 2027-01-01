@@ -21,6 +21,7 @@ int band=0,low=0; // rows above and below a wide picture
 int kit0,kit1,bike=-1,bikeId=-1,headTick=-1,headId=-1;
 double fps;
 bool showBoard,showPower;
+int again=999999,replayA,replayB; // slow replay: tick it starts, and the play it repeats
 struct Story{int from,to,a,b;string big,top,low;};
 struct Callout{int at,y;string top,low;};
 vector<Story> stories;vector<Callout> callouts;
@@ -185,6 +186,7 @@ void goal(int n){
  flash(30,cy-4,2+(f/4)%3);flash(149,cy+30,2+(f/3)%3);
 }
 int N,cam;
+bool airborne=false;
 int rnd(int i){unsigned u=i*2654435761u; u^=u>>16;u*=0x7feb352du;return (u^(u>>15))&0xffff;}
 int R(double a){return int(round(a));}
 void line(int x,int y,int a,int b,int c,int w=1){
@@ -382,7 +384,7 @@ void arm(V s,V e,V hand,int t,int complexion){
 }
 void upright(const Player &a,int x,int y,int d,bool moving,int k){
  int t=a.type;
- int phase=((N+a.id*7)/2)%8;
+ int phase=airborne?2:((N+a.id*7)/2)%8;
  int stride=moving?array<int,8>{0,3,5,3,0,-3,-5,-3}[phase]:0;
  int hop=moving&&(phase%4==2||phase%4==1);
  int crouch=t==2&&N>strike-30&&N<strike?2:0;
@@ -494,7 +496,10 @@ void foreground(){
  }}
 }
 void play(int n){
- N=n;cam=interp(cameras,N).x;
+ // Text keeps video time n. Everything on the pitch uses N, which runs at a third of the speed in a replay.
+ int slow=3*(replayB-replayA);
+ N=n<again?n:n<again+slow?replayA+(n-again)/3:replayB+n-again-slow;
+ cam=interp(cameras,N).x;
  stadium();pitch();net(false);
  int g;auto ballxy=ballPos(n,g);oval(ballxy.x,g,4,1,0x0d623e);
  vector<pair<int,int>> depth;
@@ -515,9 +520,11 @@ void play(int n){
  for(int t:a.kick)if(abs(N-t)<abs(k))k=N-t;
  if(abs(u.x-l.x)>2)d=u.x>l.x?1:-1;
  if(abs(k)<=5){int gy;auto target=ballPos(min(endTick,N-k+3),gy);d=target.x<x?-1:1;}
- if(i==headId&&abs(N-headTick)<8)y-=R(8*cos((N-headTick)*M_PI/16));
+ airborne=i==headId&&abs(N-headTick)<11;
+ if(airborne)y-=R(16*cos((N-headTick)*M_PI/22));
+ if(a.type==side&&N>scored+8)y-=R(abs(5*sin((N+a.id*3)*.3))); // celebrate
  if(a.type==2)d=N>=finish?1:-1;
- upright(a,x,y,d,abs(l.x-u.x)+abs(l.y-u.y)>3&&a.type!=2,k);
+ upright(a,x,y,d,airborne||abs(l.x-u.x)+abs(l.y-u.y)>3&&a.type!=2,k);
  if(i==active&&N<min(strike+2,finish)&&!(i==headId&&abs(N-headTick)<9)){
  int v=y-44+R(sin(N*.3));
  for(int j=0;j<7;j++)box(x-6+j,v+j,13-2*j,1,ink);
@@ -525,7 +532,7 @@ void play(int n){
  }
  }
  net(true);matchball();
- foreground();if(N<scored)meter(n);goal(n);scoreboard(n);story(n);callout(n);
+ foreground();if(n<scored)meter(n);goal(n);scoreboard(n);story(n);callout(n);
 }
 // Read numeric tracks and validated single-token labels from the Python planner.
 void readPoints(vector<Pt>&v){
@@ -539,7 +546,7 @@ bool load(){
      >>kit0>>kit1>>strike>>finish>>scored>>bike>>bikeId>>headTick>>headId>>caption))return false;
  replace(caption.begin(),caption.end(),'_',' ');
  if(caption==" ")caption="_";
- cin>>showBoard>>showPower>>count;
+ cin>>showBoard>>showPower>>again>>replayA>>replayB>>count;
  for(int j=0;j<count&&cin;j++){Story a;cin>>a.from>>a.to>>a.a>>a.b;a.big=words();a.top=words();a.low=words();stories.push_back(a);}
  cin>>count;
  for(int j=0;j<count&&cin;j++){Callout a;cin>>a.at>>a.y;a.top=words();a.low=words();callouts.push_back(a);}
@@ -558,6 +565,7 @@ bool load(){
   cin>>k;for(int z=0;z<k&&cin;z++){int tick;cin>>tick;a.kick.push_back(tick);}
   team.push_back(a);
  }
+ if(replayA<0||replayB<replayA||replayB>endTick||again<replayB)return false;
  return cin&&plays.size()>=2&&cameras.size()>=2;
 }
 #ifndef ARCADE

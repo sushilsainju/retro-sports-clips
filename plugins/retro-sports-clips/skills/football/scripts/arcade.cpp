@@ -1,12 +1,14 @@
 // Pixel-art filter over the real footage plus the game overlay from sprites.cpp.
-// Usage: arcade scene.dat WIDTH < rgb24 frames of WIDTH x 1280 > rgb24 frames of 540 x 960
+// Usage: arcade scene.dat WIDTH < rgb24 frames of WIDTH x 1920 > rgb24 frames of 540 x 960
 #define ARCADE
 #include "sprites.cpp"
 #include <fstream>
 struct Pixel{int r,g,b,y;bool turf,ball;};
 // The footage is read at twice the size of the drawn pixels.
 const int FINER=2;
-const int GW=W*FINER,GH=H*FINER,IH=GH*2,IW=GW*2;
+// The picture has 270 x 480 blocks. Text and markers keep the 180 x 320 grid, so they stay large. BLOCK is samples per text pixel.
+const int PW=270,PH=480;
+const int GW=PW*FINER,GH=PH*FINER,IH=GH*2,IW=GW*2,BLOCK=GH/H;
 Pixel grid[GH][GW];
 vector<RGB> input;
 int inW,turfShift=0;
@@ -25,7 +27,7 @@ void keepPitch(){
    if(u<0||u>=GW)open=true;
    if(u>=0&&u<GW&&v>=0&&v<GH&&grid[v][u].turf&&!seen[v][u]){seen[v][u]=true;area.push_back({u,v});}
   }
-  if((low&&area.size()>=60*FINER*FINER)||(open&&area.size()>=(deepest>GH*3/4?60:1500)*FINER*FINER)){
+  if((low&&area.size()>=60*BLOCK*BLOCK)||(open&&area.size()>=(deepest>GH*3/4?60:1500)*BLOCK*BLOCK)){
    for(auto [u,v]:area){auto&q=grid[v][u];sum[0]+=q.r;sum[1]+=q.g;sum[2]+=q.b;kept++;}
    continue;
   }
@@ -43,7 +45,7 @@ void sample(int left){
  for(int y=0;y<GH;y++)for(int x=0;x<GW;x++){
   int r=0,g=0,b=0,yel=0;
   // Beyond a wide picture, repeat its edge so the grass still counts as reaching the bottom.
-  const int row=max(band*FINER,min((H-low)*FINER-1,y));
+  const int row=max(band*BLOCK,min((H-low)*BLOCK-1,y));
   for(int dy=0;dy<2;dy++)for(int dx=0;dx<2;dx++){
    RGB a=input[(row*2+dy)*inW+left+x*2+dx];
    r+=a.r;g+=a.g;b+=a.b;
@@ -65,8 +67,7 @@ void sample(int left){
   turfKnown=true;
  }
 }
-// Every clip uses one 180 x 320 pixel grid, shared with the overlay, so close-ups and wide shots match.
-const int ZOOM=3,CELL=FINER;
+const int ZOOM=3,FINE=H*ZOOM/PH,CELL=FINER;
 // Untouched overlay pixels show the picture below.
 RGB view[H*ZOOM][W*ZOOM];
 const RGB CLEAR={1,2,3};
@@ -81,6 +82,8 @@ const int turfDark=0x1f6b48,turfMid=0x389a48,turfLight=0x4db151,outline=0x0c1026
 int retroColor(Pixel p,bool onPitch){
  // Dark kits would sink to black. Brighten small figures that have grass on both sides.
  int peak=max({p.r,p.g,p.b});
+ // Black boots and hair pick up a green cast from the grass.
+ if(peak<78&&p.g>=p.r&&p.g>p.b)p.r=p.g=p.b=peak=p.y;
  if(onPitch&&peak>34&&peak<100){double k=min(1.9,125./peak);p.r*=k;p.g*=k;p.b*=k;p.y*=k;}
  int v=max(1,p.y),top=max({p.r,p.g,p.b}),chroma=top-min({p.r,p.g,p.b});
  // Push the dim crowd back and lift lit players. Greys lose their tint, colours gain strength, faces keep their shading.
@@ -94,10 +97,10 @@ int retroColor(Pixel p,bool onPitch){
  }
  return best;
 }
-// Chalk lines are thin. A sunlit stripe of grass is as bright as its surroundings.
+// Chalk lines are thin, so they are brighter than the grass on both sides. The edge of a shadow, or grass beside a dark head, is not.
 bool thin(int x,int y){
- auto rise=[&](int dx,int dy){return 2*grid[y][x].g-grid[max(0,y-dy)][max(0,x-dx)].g-grid[min(GH-1,y+dy)][min(GW-1,x+dx)].g;};
- return max(rise(5*FINER,0),rise(0,5*FINER))>22;
+ auto rise=[&](int dx,int dy){return grid[y][x].g-max(grid[max(0,y-dy)][max(0,x-dx)].g,grid[min(GH-1,y+dy)][min(GW-1,x+dx)].g);};
+ return max(rise(5*BLOCK,0),rise(0,5*BLOCK))>11;
 }
 int vivid(int c){RGB a=rgb(c);return max({a.r,a.g,a.b})-min({a.r,a.g,a.b});}
 // Paint players and crowd as flat areas with firm edges: each point takes the calmest patch beside it.
@@ -105,7 +108,7 @@ int grassL[GH][GW],grassR[GH][GW]; // distance to the grass on each side
 void flatten(){
  static Pixel from[GH][GW];copy(&grid[0][0],&grid[0][0]+GH*GW,&from[0][0]);
  for(int y=0;y<GH;y++)for(int x=0;x<GW;x++)if(!from[y][x].turf){
-  const int r=grassL[y][x]+grassR[y][x]<12*FINER?1:3; // distant players keep their detail
+  const int r=grassL[y][x]+grassR[y][x]<12*BLOCK?1:3; // distant players keep their detail
   double calm=1e18;
   for(int side=0;side<4;side++){
    int n=0,c[3]={};long y1=0,y2=0;
@@ -120,62 +123,62 @@ void flatten(){
  }
 }
 // Average shade of the grass around each block, so mowing stripes become clean areas.
-void grassShade(const int (&shade)[H][W],const bool (&pitch)[H][W],int (&around)[H][W]){
- static long sum[H+1][W+1],num[H+1][W+1];
- for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+void grassShade(const int (&shade)[PH][PW],const bool (&pitch)[PH][PW],int (&around)[PH][PW]){
+ static long sum[PH+1][PW+1],num[PH+1][PW+1];
+ for(int y=0;y<PH;y++)for(int x=0;x<PW;x++){
   sum[y+1][x+1]=(pitch[y][x]?shade[y][x]:0)+sum[y][x+1]+sum[y+1][x]-sum[y][x];
   num[y+1][x+1]=pitch[y][x]+num[y][x+1]+num[y+1][x]-num[y][x];
  }
- for(int y=0;y<H;y++)for(int x=0;x<W;x++){
-  int a=max(0,x-7),b=min(W,x+8),c=max(0,y-7),d=min(H,y+8);
+ for(int y=0;y<PH;y++)for(int x=0;x<PW;x++){
+  int a=max(0,x-10),b=min(PW,x+11),c=max(0,y-10),d=min(PH,y+11);
   long n=num[d][b]-num[c][b]-num[d][a]+num[c][a];
   around[y][x]=n?(sum[d][b]-sum[c][b]-sum[d][a]+sum[c][a])/n:0;
  }
 }
 // Specks of a few blocks inside the grass are noise, unless they are bright like a ball or a sock.
-void clearSpecks(int (&cell)[H][W],bool (&pitch)[H][W]){
- static bool seen[H][W];fill(&seen[0][0],&seen[0][0]+H*W,false);
+void clearSpecks(int (&cell)[PH][PW],bool (&pitch)[PH][PW]){
+ static bool seen[PH][PW];fill(&seen[0][0],&seen[0][0]+PH*PW,false);
  vector<pair<int,int>> area;
- for(int y=0;y<H;y++)for(int x=0;x<W;x++)if(!pitch[y][x]&&!seen[y][x]){
+ for(int y=0;y<PH;y++)for(int x=0;x<PW;x++)if(!pitch[y][x]&&!seen[y][x]){
   area.assign(1,{x,y});seen[y][x]=true;bool keep=false;
   for(size_t k=0;k<area.size();k++){
    auto [px,py]=area[k];RGB a=rgb(cell[py][px]);keep|=a.r+a.g+a.b>560||a.r>220;
    for(auto [dx,dy]:{pair<int,int>{1,0},{-1,0},{0,1},{0,-1}}){
     int u=px+dx,v=py+dy;
-    if(u<0||v<0||u>=W||v>=H)keep=true;
+    if(u<0||v<0||u>=PW||v>=PH)keep=true;
     else if(!pitch[v][u]&&!seen[v][u]){seen[v][u]=true;area.push_back({u,v});}
    }
   }
-  if(!keep&&area.size()<7)for(auto [u,v]:area){pitch[v][u]=true;cell[v][u]=turfMid;}
+  if(!keep&&area.size()<14)for(auto [u,v]:area){pitch[v][u]=true;cell[v][u]=turfMid;}
  }
 }
 // Worn grass and compression leave many short white dashes. Pitch markings are few and long.
-void clearDashes(bool (&chalky)[H][W]){
- static bool seen[H][W];fill(&seen[0][0],&seen[0][0]+H*W,false);
+void clearDashes(bool (&chalky)[PH][PW]){
+ static bool seen[PH][PW];fill(&seen[0][0],&seen[0][0]+PH*PW,false);
  vector<vector<pair<int,int>>> small;size_t dashes=0,total=0;
- for(int y=0;y<H;y++)for(int x=0;x<W;x++)if(chalky[y][x]&&!seen[y][x]){
+ for(int y=0;y<PH;y++)for(int x=0;x<PW;x++)if(chalky[y][x]&&!seen[y][x]){
   vector<pair<int,int>> area{{x,y}};seen[y][x]=true;
   for(size_t k=0;k<area.size();k++){
    auto [px,py]=area[k];
    for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
     int u=px+i,v=py+j;
-    if(u>=0&&v>=0&&u<W&&v<H&&chalky[v][u]&&!seen[v][u]){seen[v][u]=true;area.push_back({u,v});}
+    if(u>=0&&v>=0&&u<PW&&v<PH&&chalky[v][u]&&!seen[v][u]){seen[v][u]=true;area.push_back({u,v});}
    }
   }
   total+=area.size();
-  if(area.size()<25){small.push_back(area);dashes+=area.size();}
+  if(area.size()<38){small.push_back(area);dashes+=area.size();}
  }
- for(auto&a:small)if(a.size()<4||(small.size()>40&&dashes*2>total))for(auto [u,v]:a)chalky[v][u]=false;
+ for(auto&a:small)if(a.size()<6||(small.size()>40&&dashes*2>total))for(auto [u,v]:a)chalky[v][u]=false;
 }
 void retro(){
- static int cell[H][W],flat[H][W],shade[H][W],around[H][W];static bool pitch[H][W];
- const int all=CELL*CELL,reach=22*FINER;
+ static int cell[PH][PW],flat[PH][PW],shade[PH][PW],around[PH][PW];static bool pitch[PH][PW];
+ const int all=CELL*CELL,reach=22*BLOCK;
  for(int y=0;y<GH;y++){
   for(int x=0;x<GW;x++)grassL[y][x]=grid[y][x].turf?0:x?grassL[y][x-1]+1:GW;
   for(int x=GW-1;x>=0;x--)grassR[y][x]=grid[y][x].turf?0:x<GW-1?grassR[y][x+1]+1:GW;
  }
- static bool chalky[H][W];
- for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+ static bool chalky[PH][PW];
+ for(int y=0;y<PH;y++)for(int x=0;x<PW;x++){
   int t=0,g=0,chalk=0;
   for(int j=0;j<CELL;j++)for(int i=0;i<CELL;i++){
    int u=x*CELL+i,v=y*CELL+j;auto&q=grid[v][u];
@@ -185,7 +188,7 @@ void retro(){
   pitch[y][x]=t*2>=all;shade[y][x]=t?g/t:0;chalky[y][x]=pitch[y][x]&&chalk&&t+chalk>=all;
  }
  clearDashes(chalky);flatten();grassShade(shade,pitch,around);
- for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+ for(int y=0;y<PH;y++)for(int x=0;x<PW;x++){
   if(pitch[y][x]){
    cell[y][x]=chalky[y][x]?0xf4f7ff:shade[y][x]<around[y][x]-24?turfDark:around[y][x]>140?turfLight:turfMid;
    continue;
@@ -199,18 +202,18 @@ void retro(){
  }
  clearSpecks(cell,pitch);
  // Replace lone blocks with the most common neighbour so shapes stay flat.
- auto figure=[&](int u,int v){return u>=0&&v>=0&&u<W&&v<H&&!pitch[v][u];};
- for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+ auto figure=[&](int u,int v){return u>=0&&v>=0&&u<PW&&v<PH&&!pitch[v][u];};
+ for(int y=0;y<PH;y++)for(int x=0;x<PW;x++){
   flat[y][x]=cell[y][x];
   map<int,int> near;
-  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)if((i||j)&&x+i>=0&&y+j>=0&&x+i<W&&y+j<H&&pitch[y+j][x+i]==pitch[y][x])near[cell[y+j][x+i]]++;
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)if((i||j)&&x+i>=0&&y+j>=0&&x+i<PW&&y+j<PH&&pitch[y+j][x+i]==pitch[y][x])near[cell[y+j][x+i]]++;
   if(near[cell[y][x]]>=(cell[y][x]==turfDark?4:pitch[y][x]?1:2))continue;
   int most=0;for(auto [c,n]:near)if(n>most){most=n;flat[y][x]=c;}
  }
- for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+ for(int y=0;y<PH;y++)for(int x=0;x<PW;x++){
   int c=flat[y][x];
   if(pitch[y][x]&&c!=0xf4f7ff&&(figure(x-1,y)||figure(x+1,y)||figure(x,y-1)||figure(x,y+1)))c=outline;
-  for(int j=0;j<ZOOM;j++)fill_n(&view[y*ZOOM+j][x*ZOOM],ZOOM,rgb(c));
+  for(int j=0;j<FINE;j++)fill_n(&view[y*FINE+j][x*FINE],FINE,rgb(c));
  }
  fill_n(&out[0][0],W*H,CLEAR);
 }
@@ -227,14 +230,14 @@ typedef vector<vector<Pt>> Tracks;
 bool locate(const Tracks&tracks,int ms,int left,V&at){
  for(auto&t:tracks)if(ms>=t.front().n&&ms<=t.back().n){
   auto p=interp(t,ms);
-  at={R((p.x*inW/10000.-left)/2/FINER),R(band+p.y*(H-band-low)/10000.)};
+  at={R((p.x*inW/10000.-left)/2/BLOCK),R(band+p.y*(H-band-low)/10000.)};
   return at.x>=0&&at.x<W&&at.y>=0&&at.y<H;
  }
  return false;
 }
 // Pull an approximate ball position onto a small bright blob surrounded by grass.
 V snap(V p){
- auto at=[](int x,int y)->Pixel&{return grid[y*FINER][x*FINER];};
+ auto at=[](int x,int y)->Pixel&{return grid[y*BLOCK][x*BLOCK];};
  int best=82;V hit=p;
  for(int y=max(4,p.y-8);y<=min(H-5,p.y+8);y++)for(int x=max(4,p.x-8);x<=min(W-5,p.x+8);x++){
   if(at(x,y).turf&&at(x,y).y<150)continue;
