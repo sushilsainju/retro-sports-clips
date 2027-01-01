@@ -143,7 +143,7 @@ def render(src,m,plan,dest,aac,style,sound):
         sp.run([os.environ.get('CXX','c++'),'-O2','-std=c++17',str(ROOT/f'{style}.cpp'),'-o',str(exe)],check=True)
         cmd=FF+['-f','rawvideo','-pixel_format','rgb24','-video_size','540x960' if style=='arcade' else '180x320','-framerate',m['rate'],'-i','pipe:0']
         if sound=='game':
-            compose(plan,m['duration'],tmp/'game.wav')
+            tune=compose(plan,m['duration'],tmp/'game.wav',m['sha256'])
             cmd+=['-i',str(tmp/'game.wav'),'-map','0:v:0','-map','1:a:0','-c:a','aac','-b:a','160k']
         elif m['audio']:
             cmd+=['-itsoffset',str(m['shift']),*SAFE,'-i',str(src),'-map','0:v:0','-map','1:a:0']
@@ -151,11 +151,11 @@ def render(src,m,plan,dest,aac,style,sound):
         else:cmd+=['-map','0:v:0','-an']
         cmd+=['-map_metadata','-1','-map_chapters','-1','-vf','scale=1080:1920:flags=neighbor:out_color_matrix=bt709,format=yuv420p,setsar=1','-c:v','libx264','-crf','14','-preset','fast','-tune','animation','-colorspace','bt709','-color_trc','bt709','-color_primaries','bt709','-movflags','+faststart',str(file)]
         if style=='arcade':
-            # The engine reads 1280 lines. Footage wider than the frame keeps its full width so the engine can pan.
-            aspect,band,low=layout(plan,m);x,y,w,h=m['picture'];high=1280-4*(band+low)
-            width=max(720,round(high*aspect/2)*2)
+            # The engine reads 1920 lines. Footage wider than the frame keeps its full width so the engine can pan.
+            aspect,band,low=layout(plan,m);x,y,w,h=m['picture'];high=1920-6*(band+low)
+            width=max(1080,round(high*aspect/2)*2)
             tall=max(high,round(width/aspect/2)*2)
-            vf=f"fps={m['rate']},crop=iw*{w}:ih*{h}:iw*{x}:ih*{y},scale={width}:{tall}:flags=area,setsar=1,crop={width}:{high},pad={width}:1280:0:{4*band}"
+            vf=f"fps={m['rate']},crop=iw*{w}:ih*{h}:iw*{x}:ih*{y},scale={width}:{tall}:flags=area,setsar=1,crop={width}:{high},pad={width}:1920:0:{6*band}"
             decode=sp.Popen(FF+[*SAFE,'-i',str(src),'-map','0:'+str(m['video']),'-vf',vf,'-pix_fmt','rgb24','-f','rawvideo','-'],stdout=sp.PIPE,stderr=sp.PIPE)
             engine,feed=[str(exe),str(scene),str(width),str(band),str(low)],decode.stdout
         else:
@@ -175,7 +175,7 @@ def render(src,m,plan,dest,aac,style,sound):
         require(out['frames']==m['frames'],'Frame count mismatch')
         if sound=='game':
             require(out['audio'] and abs(out['audio_duration']-m['duration'])<.1,'Soundtrack does not match the video')
-            audio='original 8-bit soundtrack, no source audio'
+            audio=f'original 8-bit soundtrack ({tune}), no source audio'
         elif m['audio']:
             require(out['audio'] and abs(out['offset']-m['offset'])<.06,'Audio timing mismatch')
             if m['audio_duration'] and out['audio_duration']:

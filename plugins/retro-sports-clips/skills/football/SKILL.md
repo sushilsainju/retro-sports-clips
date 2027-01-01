@@ -7,10 +7,10 @@ description: Turn a user-supplied soccer or football video into a vertical 8-bit
 
 Produce a final 1080 × 1920 MP4. Only football (soccer) is supported. There are two styles.
 
-- **arcade** (default): the real footage becomes retro pixel art with a fixed look: a 180 x 320 pixel grid shared by the picture and the text, dark outlines around players, flat shading, two-tone game grass and about 15 pictures a second. Every clip uses it, so videos match each other. Do not change the grid or colours for a single clip. Story text and any game overlay are drawn on top. Players, camera and cuts stay true to the source.
+- **arcade** (default): the real footage becomes retro pixel art with a fixed look: a 270 x 480 pixel grid for the picture, larger 180 x 320 blocks for the text, dark outlines around players, flat shading, two-tone game grass and about 15 pictures a second. Every clip uses it, so videos match each other. Do not change the grid or colours for a single clip. Story text and any game overlay are drawn on top. Players, camera and cuts stay true to the source.
 - **sprites**: `--style sprites` discards the footage and redraws the play with sprite players. Use it only when the user asks for sprites, a redrawn version or no real footage. It can only show an attacking move.
 
-Sound: by default the clip's audio is left out and the renderer composes an original 8-bit soundtrack with music, crowd, kicks and a goal jingle timed to the events. Use `--sound source` to copy the clip's own audio, only when the user asks for it. Never pitch-shift, speed up or otherwise disguise source audio to avoid copyright detection. New sound does not clear the rights to the footage, so say that when copyright comes up.
+Sound: by default the clip's audio is left out and the renderer composes an original 8-bit soundtrack with music, kicks, a goal jingle and short crowd reactions timed to the events. There are five tunes, and each clip gets its own key and melody. Set `music` in the plan so that consecutive videos differ: the last tune used is named under `audio_verification` in that video's `.check.json`. Use `--sound source` to copy the clip's own audio, only when the user asks for it. Never pitch-shift, speed up or otherwise disguise source audio to avoid copyright detection. New sound does not clear the rights to the footage, so say that when copyright comes up.
 
 ## Tell one story
 
@@ -73,6 +73,6 @@ Preserve the full duration of the chosen action. Interpret the play yourself, wh
 ## Limits and options
 
 - Arcade accepts close-ups and camera cuts. Text and logos in the footage, including watermarks, stay visible. Do not add tools to remove them.
-- Sprites recreate a single attack from a consistent side view. That engine animates supporting players and standardizes the direction toward the right. This is a stylized interpretation with inferred blocking. Never present it as exact player tracking. Events hold one shot per clip. Reject non-football footage or ask for a suitable play.
+- Sprites recreate a single attack from a consistent side view. That engine animates supporting players and standardizes the direction toward the right. This is a stylized interpretation with inferred blocking. Never present it as exact player tracking. Events hold one shot per clip. Match the main players' skin and hair with "looks", use "replay" to show the key moment again in slow motion, and place a header at x 87 or less so the goalkeeper does not cover it. Reject non-football footage or ask for a suitable play.
 - With `--sound source`, copy the first soundtrack directly and leave silent sources silent. If the codec cannot be copied to MP4, obtain permission before using `--aac`. Report that fallback accurately. Never add third-party music or samples.
 - For local batch processing with the host assistant repeat the workflow per clip. For unattended use with a user-selected vision endpoint see [batch automation](references/automation.md). Never send private sheets to an external provider without the user's authorization. Handle model output as JSON data only.

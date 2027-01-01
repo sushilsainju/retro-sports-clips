@@ -7,7 +7,10 @@ from bisect import bisect_right
 INF = 999999
 TOUCH = {'carry','pass','cross','shot','header','bicycle'}
 END = {'goal','save','wide','end'}
+SKINS = ('light','tan','dark')
+HAIR = ('black','brown','blond','red')
 MOMENTS = ('kick','skill','tackle','foul','whistle','card','save','miss','cheer')
+MUSIC = ('chase','samba','bounce','tension','funk')
 def require(ok, msg):
     if not ok:
         raise ValueError(msg)
@@ -83,6 +86,7 @@ def tracks(d, duration, frames, fps, area=(0,0,1,1)):
     require(type(half)==int and half in [0,1,2],'half must be 0, 1 or 2')
     for name in ('scoreboard','power'):require(type(d.get(name,False))==bool,f'{name} must be true or false')
     require(d.get('view') in (None,'wide','fill'),'view must be wide or fill')
+    require(d.get('music') in (None,*MUSIC),'music must be one of '+', '.join(MUSIC))
     clock=d.get('clock','')
     require(isinstance(clock,str) and re.fullmatch("|[0-9]{2}:[0-5][0-9]|[1-9][0-9]?'|1[01][0-9]'|120'",clock),"Use MM:SS, or a match minute such as 45'")
     if not clock:elapsed=INF
@@ -115,7 +119,7 @@ def tracks(d, duration, frames, fps, area=(0,0,1,1)):
         y=round(115+1.57*v)
         x=round(5.4*u+.78*(y-168))
         arc={'pass':5,'cross':44,'carry':1,'bounce':10,'shot':4,'header':3,'bicycle':2}.get(kind,0)
-        z={'header':39,'bicycle':42,'bounce':4}.get(kind,5)
+        z={'header':47,'bicycle':42,'bounce':4}.get(kind,5)
         if kind in END:
             if kind=='end':require(strike==INF,'Use pass before an unconfirmed end')
             finish=t
@@ -143,6 +147,16 @@ def tracks(d, duration, frames, fps, area=(0,0,1,1)):
             if kind=='header':head,header=t,idx
         plays.append([t,x,y,z,arc])
     require(1<=len(owners)<=10,'Use 1 to 10 distinct attacking shirts')
+    looks=d.get('looks') or {}
+    require(isinstance(looks,dict) and all(k in map(str,owners) and isinstance(v,list) and len(v)==2 and v[0] in SKINS and v[1] in HAIR for k,v in looks.items()),f"looks needs a shirt from events with [skin, hair], from {', '.join(SKINS)} and {', '.join(HAIR)}")
+    replay=(INF,0,0)
+    if d.get('replay'):
+        value=d['replay']
+        require(isinstance(value,list) and len(value)==3,'replay needs [start, from, to] seconds')
+        replay=tuple(min(end,round(bounded(v,0,duration+.025,'replay time')*25)) for v in value)
+        start,a,b=replay
+        require(a<b<=start and finish<=start,'replay must start after the outcome and repeat an earlier part of the play')
+        require(start+3*(b-a)<=end,'replay runs at a third of the speed and does not fit in the video')
     if finish<end:
         t,x,y,z,_=plays[-1]
         if scored<INF:
@@ -186,6 +200,9 @@ def tracks(d, duration, frames, fps, area=(0,0,1,1)):
         x,y=path[b]
         path.setdefault(end,(min(485,x+min(145,end-b)),max(118,min(272,y+(-1)**idx*12))))
         actor(side,number,path,hits,1)
+        if str(number) in looks:
+            skin,hair=looks[str(number)]
+            actors[-1][2:4]=SKINS.index(skin),HAIR.index(hair)
     samples=sorted(set([0,end]+list(range(0,end,10))))
     def support(team,num,offset,lane,pace):
         path={}
@@ -236,7 +253,7 @@ def tracks(d, duration, frames, fps, area=(0,0,1,1)):
         row(len(group))
         for entry in group:row(*entry)
     row(frames,fps,end,*labels,*score,side,half,elapsed,*[int(v.strip('#'),16) for v in colors],strike,finish,scored,bike,biker,head,header,caption.replace(' ','_') or '_')
-    row(int(d.get('scoreboard',False)),int(d.get('power',False)))
+    row(int(d.get('scoreboard',False)),int(d.get('power',False)),*replay)
     for a in [panels,shouts,camera,active,charges,plays]:block(a)
     row(len(actors))
     for team,no,skin,hair,direction,path,hits in actors:
